@@ -7,9 +7,18 @@ import html
 import os
 from typing import Any
 
+import groq
 import streamlit as st
 
-from rag import answer_question, build_vectorstore
+import config
+from rag import (
+    build_answer_chain,
+    build_vectorstore,
+    create_llm,
+    find_invalid_citations,
+    format_sources,
+    retrieve_sources,
+)
 from ui import (
     EXAMPLE_QUESTIONS,
     count_pdf_pages,
@@ -36,20 +45,20 @@ def load_embeddings() -> Any:
     from langchain_huggingface import HuggingFaceEmbeddings
 
     return HuggingFaceEmbeddings(
-        model_name="sentence-transformers/all-MiniLM-L6-v2",
+        model_name=config.EMBEDDING_MODEL,
         model_kwargs={"device": "cpu"},
         encode_kwargs={"normalize_embeddings": True},
     )
 
 
-def get_hf_token() -> str:
-    """Read the app owner's private token from deployment secrets or environment."""
-    # Streamlit secrets are used after deployment; an environment variable works locally.
+def get_groq_api_key() -> str:
+    """Read the Groq API key from Streamlit secrets, or from an environment variable."""
+    # st.secrets reads .streamlit/secrets.toml locally, or the app's Secrets settings when deployed.
     try:
-        token = st.secrets.get("HF_TOKEN", "")
-    except Exception:
-        token = ""
-    return str(token or os.getenv("HF_TOKEN", "")).strip()
+        key = st.secrets.get("GROQ_API_KEY", "")
+    except Exception:  # No secrets file at all.
+        key = ""
+    return str(key or os.getenv("GROQ_API_KEY", "")).strip()
 
 
 def initialize_session() -> None:
@@ -113,7 +122,7 @@ def render_upload_section() -> tuple[Any, tuple[int, int] | None]:
             action_col.button("Remove PDF", on_click=clear_current_document, use_container_width=True)
             page_count = count_pdf_pages(uploaded.getvalue())
             page_range = None
-            if page_count and page_count > 50:
+            if page_count and page_count > config.LARGE_PDF_PAGES:
                 file_key = hashlib.sha256(uploaded.getvalue()).hexdigest()[:12]
                 choice = st.radio(
                     f"Choose how much of this {page_count}-page PDF to prepare",
@@ -191,7 +200,9 @@ def prepare_document(uploaded: Any, page_range: tuple[int, int] | None) -> None:
         with st.status("Preparing your PDF…", expanded=True) as status:
             status.update(label="Loading the document search model…", state="running")
             embeddings = load_embeddings()
-            splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
+            splitter = RecursiveCharacterTextSplitter(
+                chunk_size=config.CHUNK_SIZE, chunk_overlap=config.CHUNK_OVERLAP
+            )
 
             def show_stage(label: str) -> None:
                 status.update(label=label, state="running")
@@ -226,38 +237,42 @@ def prepare_document(uploaded: Any, page_range: tuple[int, int] | None) -> None:
         st.stop()
 
 
-def create_model_client() -> Any:
-    """Connect to the configured Hugging Face model."""
-    # Visitors don't provide a token; the app owner configures it privately once.
-    token = get_hf_token()
-    if not token:
-        st.error(
-            "The chat service is not configured yet. The app owner needs to add the Hugging Face "
-            "token in the app’s private settings."
-        )
-        st.stop()
-
-    try:
-        from huggingface_hub import InferenceClient
-
-        # Route this model through Featherless AI via the Hugging Face router.
-        # With an HF token, huggingface_hub sends provider requests
-        # to router.huggingface.co and uses the HF_TOKEN for authentication.
-        return InferenceClient(provider="featherless-ai", token=token)
-    except Exception as exc:
-        st.error(f"Could not set up the Hugging Face model: {exc}")
-        st.stop()
+def friendly_error_message(exc: Exception) -> str:
+    """Turn a technical API error into a message a visitor can act on."""
+    if isinstance(exc, groq.AuthenticationError):
+        return "The Groq API key was rejected. The app owner should check GROQ_API_KEY."
+    if isinstance(exc, groq.RateLimitError):
+        return "The free Groq usage limit was reached. Please wait a minute and try again."
+    if isinstance(exc, groq.APIConnectionError):
+        return "Couldn't reach Groq. Check your internet connection and try again."
+    if isinstance(exc, groq.APIStatusError):
+        return f"Groq returned an error (status {exc.status_code}). Please try again shortly."
+    return "Something went wrong while answering. Please try again."
 
 
-def render_chat(client: Any) -> None:
+def render_message(message: dict) -> None:
+    """Draw one saved chat turn: the text, any citation warning, and the sources."""
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+        if message.get("invalid_citations"):
+            numbers = ", ".join(f"[{n}]" for n in message["invalid_citations"])
+            st.warning(
+                f"The answer cites {numbers}, which doesn't match any retrieved source. "
+                "Treat that part with caution."
+            )
+        if message.get("sources"):
+            render_sources(message["sources"])
+
+
+def render_chat(api_key: str) -> None:
     """Display chat history, sample prompts, and the question input."""
-    # The simple demo cap is tracked for this visitor's current Streamlit session.
-    remaining = max(0, 10 - st.session_state.question_count)
+    # The demo cap is tracked for this visitor's current Streamlit session.
+    remaining = max(0, config.QUESTION_LIMIT - st.session_state.question_count)
     title_col, limit_col, clear_col = st.columns([3, 1.5, 1])
     page_range = st.session_state.active_page_range
     page_label = f" · pages {page_range[0]}–{page_range[1]}" if page_range else ""
     title_col.markdown(f"### Chat about {st.session_state.active_pdf_name}{page_label}")
-    limit_col.caption(f"{remaining} / 10 questions left")
+    limit_col.caption(f"{remaining} / {config.QUESTION_LIMIT} questions left")
     if st.session_state.messages:
         clear_col.button(
             "Clear chat", on_click=st.session_state.messages.clear, use_container_width=True
@@ -265,10 +280,7 @@ def render_chat(client: Any) -> None:
 
     # Repaint saved turns after each Streamlit rerun.
     for message in st.session_state.messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-            if message["role"] == "assistant" and message.get("sources"):
-                render_sources(message["sources"])
+        render_message(message)
 
     if not st.session_state.messages and remaining:
         st.markdown("**Choose a sample question to get started**")
@@ -282,39 +294,46 @@ def render_chat(client: Any) -> None:
                 use_container_width=True,
             )
 
+    if not remaining:
+        st.info(f"You've used the {config.QUESTION_LIMIT}-question demo limit for this session.")
+        return
+
     # Read either typed text or a sample button, then clear the queued sample.
-    question = st.chat_input("Ask a question about the uploaded reference…") if remaining else None
+    question = st.chat_input("Ask a question about the uploaded reference…")
     queued_question = st.session_state.pending_question
     st.session_state.pending_question = None
     question = question or queued_question
-    if question and not remaining:
-        st.info("You've used the 10-question demo limit for this session.")
-        return
     if not question:
-        if not remaining:
-            st.info("You've used the 10-question demo limit for this session.")
         return
 
-    # Retrieve relevant PDF passages and ask the model to answer from those passages.
-    st.session_state.question_count += 1
-    st.session_state.messages.append({"role": "user", "content": question})
     with st.chat_message("user"):
         st.markdown(question)
     with st.chat_message("assistant"):
         try:
-            with st.spinner("Searching the reference and preparing an answer…"):
-                answer, sources = answer_question(question, st.session_state.vectorstore, client)
-            st.markdown(answer)
-            render_sources(sources)
-            st.session_state.messages.append(
-                {"role": "assistant", "content": answer, "sources": sources}
+            # Step 1: retrieve the closest chunks. We keep them to show as sources.
+            with st.spinner("Searching the document…"):
+                sources = retrieve_sources(st.session_state.vectorstore, question)
+            # Steps 2-4: prompt -> LLM -> parser, streamed to the screen as it is written.
+            chain = build_answer_chain(create_llm(api_key))
+            answer = st.write_stream(
+                chain.stream({"sources": format_sources(sources), "question": question})
             )
         except Exception as exc:
-            st.error(
-                "The model couldn't answer right now. Check that the Hugging Face token and "
-                "model are available, then try again."
-            )
-            st.caption(str(exc))
+            st.error(friendly_error_message(exc))
+            return  # A failed answer is not saved and does not use up a question.
+
+    # Save the finished turn, then rerun so the history (and counter) redraw cleanly.
+    st.session_state.question_count += 1
+    st.session_state.messages.append({"role": "user", "content": question})
+    st.session_state.messages.append(
+        {
+            "role": "assistant",
+            "content": answer,
+            "sources": sources,
+            "invalid_citations": find_invalid_citations(answer, len(sources)),
+        }
+    )
+    st.rerun()
 
 
 def main() -> None:
@@ -322,6 +341,16 @@ def main() -> None:
     # Page order: welcome and upload, then PDF preparation, then chat.
     initialize_session()
     render_page_header()
+
+    api_key = get_groq_api_key()
+    if not api_key:
+        st.error(
+            "MediBot's chat service isn't configured. Add `GROQ_API_KEY` to "
+            "`.streamlit/secrets.toml` (local) or to the app's Secrets settings (Streamlit Cloud). "
+            "Get a free key at https://console.groq.com/keys"
+        )
+        return
+
     uploaded, page_range = render_upload_section()
     render_get_started_section()
     render_disclaimer()
@@ -334,7 +363,7 @@ def main() -> None:
 
     prepare_document(uploaded, page_range)
     st.success(f"Document ready: **{st.session_state.active_pdf_name}**")
-    render_chat(create_model_client())
+    render_chat(api_key)
 
 
 if __name__ == "__main__":

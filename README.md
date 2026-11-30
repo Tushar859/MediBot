@@ -10,7 +10,9 @@ MediBot is a simple **Retrieval-Augmented Generation (RAG)** chatbot for asking 
 - Extract text from regular PDFs and use Tesseract OCR for scanned pages.
 - Search the document with Sentence Transformers embeddings and a FAISS vector index.
 - Retrieve the three most relevant passages for each question.
-- Generate a concise answer using the retrieved passages and a Hugging Face hosted Qwen model.
+- Generate a concise answer with a Groq-hosted open-weight model (`openai/gpt-oss-20b`, free tier), built as a LangChain LCEL chain.
+- Stream the answer word by word and cite retrieved passages as [1], [2], [3]; citations that don't match a retrieved source are flagged under the answer.
+- Say "I couldn't find this in the uploaded document" when the retrieved passages don't contain the answer.
 - Show source pages, provide example questions, and keep chat history during the current Streamlit session.
 - Choose a quick-start page range, custom range, or the full document for PDFs longer than 50 pages.
 - Limit each browser session to 10 questions as a lightweight demo safeguard.
@@ -28,12 +30,14 @@ Create embeddings and store them in FAISS
    ↓
 Retrieve the 3 most relevant chunks for a question
    ↓
-Ask the language model to answer from those passages
+Number them [1]–[3] and fill the prompt (LCEL: prompt | llm | parser)
    ↓
-Show the answer and source pages
+Stream the Groq model's answer
+   ↓
+Show the answer, citation check, and source pages
 ```
 
-The PDF and FAISS index are held in the running app's session while the user works with the document. They are not saved as a permanent document library by MediBot. The Hugging Face token belongs to the app owner; visitors do not need their own token.
+The PDF and FAISS index are held in the running app's session while the user works with the document. They are not saved as a permanent document library by MediBot. The Groq API key belongs to the app owner; visitors do not need their own key.
 
 ## Technology
 
@@ -44,21 +48,24 @@ The PDF and FAISS index are held in the running app's session while the user wor
 - **Tesseract OCR + PyPDFium2** — text extraction from scanned pages
 - **Sentence Transformers** (`all-MiniLM-L6-v2`) — text embeddings
 - **FAISS** — similarity search over document chunks
-- **Hugging Face Inference Providers** — hosted model API
-- **Qwen** (`Qwen/Qwen2.5-7B-Instruct`) — answer generation, routed through the Featherless AI provider
+- **Groq API** (`langchain-groq`) — fast hosted inference on the free tier
+- **GPT-OSS-20B** (`openai/gpt-oss-20b`) — open-weight answer model. Groq retired its Llama chat models for free accounts in August 2026; this is Groq's recommended replacement
+- **Pytest** — unit tests that mock the LLM, so they never call the API
 
 ## Project structure
 
 ```text
 .
+├── config.py          # All settings: model name, chunk size, top-k, limits
 ├── app.py             # Streamlit page, upload flow, session state, and chat
 ├── rag.py             # PDF processing, OCR, FAISS indexing, retrieval, and answers
 ├── ui.py              # Styling, sample questions, source display, and page helpers
 ├── requirements.txt   # Python dependencies
 ├── packages.txt       # System packages for Streamlit Community Cloud (Tesseract)
-├── check_hf_model.py  # Small live check for the configured model and provider
+├── check_groq_model.py  # Lists the models your key can use and sends one test request
+├── tests/             # Pytest tests (no real API calls)
 └── .streamlit/
-    └── secrets.toml.example  # Template for the local HF_TOKEN secret
+    └── secrets.toml.example  # Template for the local GROQ_API_KEY secret
 ```
 
 ## Run locally
@@ -75,33 +82,36 @@ streamlit run app.py
 
 Streamlit will print a local URL, usually `http://localhost:8501`.
 
-### Configure the Hugging Face token
+### Configure the Groq API key (free)
 
-The app owner must provide a Hugging Face user token with **Make calls to Inference Providers** permission. The app currently routes Qwen through Featherless AI using Hugging Face's router. Provider access and credits are controlled by Hugging Face and the provider; the hosted API is not guaranteed to be free.
-
-For local development, copy the template and put your token in it:
+1. Create a free key at <https://console.groq.com/keys>. No paid plan is needed; the free tier has rate limits.
+2. Copy the template and paste your key into it:
 
 ```powershell
 Copy-Item .streamlit\secrets.toml.example .streamlit\secrets.toml
 ```
 
 ```toml
-HF_TOKEN = "hf_your_token_here"
+GROQ_API_KEY = "gsk_your_key_here"
 ```
 
-Alternatively, set an `HF_TOKEN` environment variable before starting Streamlit.
-
-For Streamlit Community Cloud, add `HF_TOKEN` under the app's **Settings → Secrets**. Never commit `secrets.toml`, paste the token into source code, or publish it in a screenshot. The repository's `.gitignore` excludes the local secrets file.
+Alternatively, set a `GROQ_API_KEY` environment variable before starting Streamlit. Never commit `secrets.toml`, paste the key into source code, or show it in a screenshot; `.gitignore` already excludes the file.
 
 ### Check the model connection
 
-With the token configured, run this optional live request:
-
 ```powershell
-python check_hf_model.py
+python check_groq_model.py
 ```
 
-It reads the token from `.streamlit/secrets.toml` (or the `HF_TOKEN` environment variable), sends a short prompt to the configured model/provider, and prints the response or a sanitized error. It does not process a PDF or rebuild the FAISS index.
+It lists the models your key can use, marks the one configured in `config.py`, and sends one tiny test request.
+
+### Run the tests
+
+```powershell
+python -m pytest
+```
+
+The tests replace the Groq model with a fake one, so they run offline and use none of your free quota.
 
 ## OCR setup
 
@@ -111,10 +121,10 @@ OCR is needed only for scanned/image-only pages. Streamlit Community Cloud insta
 
 1. Push this project to a GitHub repository.
 2. In Streamlit Community Cloud, create an app from the repository and select `app.py` as the entry point.
-3. Add `HF_TOKEN` in the app's private **Settings → Secrets**.
+3. Add `GROQ_API_KEY` in the app's private **Settings → Secrets**.
 4. Deploy and try the app with a small, text-based PDF first.
 
-`requirements.txt` installs the Python packages, while `packages.txt` installs Tesseract for OCR. Hosted model inference still depends on the Hugging Face account's provider availability, credits, and billing status.
+`requirements.txt` installs the Python packages, while `packages.txt` installs Tesseract for OCR. Answers depend on Groq's free-tier rate limits; when a limit is reached the app asks the user to wait a minute.
 
 ## Limitations
 
@@ -123,7 +133,7 @@ OCR is needed only for scanned/image-only pages. Streamlit Community Cloud insta
 - Large PDFs take longer to prepare. For documents over 50 pages, start with a smaller page range when possible.
 - The 10-question limit applies to each Streamlit session; it is not a shared, account-wide quota.
 - Uploaded PDFs are processed by the app server for the current session. Do not upload sensitive personal or medical records to a public demo.
-- Hosted model access can fail when a provider does not support the selected model or when account credits are exhausted.
+- Groq's free tier has rate limits, and Groq can retire models. The model name lives in `config.py`, and `check_groq_model.py` shows which models are currently available.
 
 ## License
 

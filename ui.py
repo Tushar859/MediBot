@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from io import BytesIO
 from typing import Any
 
@@ -28,6 +29,14 @@ def count_pdf_pages(pdf_bytes: bytes) -> int | None:
     except Exception:
         # Let the PDF preparation step show the more useful error for a broken file.
         return None
+
+
+def escape_markdown(text: str) -> str:
+    """Show PDF text exactly as written: put a backslash before Markdown symbols.
+
+    Without this, "* Small serving sizes" would turn into a bullet and "$5" would start a formula.
+    """
+    return re.sub(r"([\\`*_#$\[\]|>~-])", r"\\\1", text)
 
 
 def render_welcome() -> None:
@@ -61,7 +70,7 @@ def render_sources(docs: list[Any]) -> None:
     for index, (column, doc) in enumerate(zip(st.columns(len(docs)), docs), start=1):
         page = doc.metadata.get("page")
         label = f"[{index}] · Page {page + 1}" if isinstance(page, int) else f"[{index}]"
-        text = doc.page_content.strip().replace("$", "\\$")  # A "$" would start a LaTeX formula.
+        text = escape_markdown(doc.page_content.strip())
         snippet = text if len(text) <= 80 else text[:80].rsplit(" ", 1)[0] + "…"
         with column.container(border=True, height="stretch"):  # Equal-height cards.
             st.markdown(f"**{label}**")

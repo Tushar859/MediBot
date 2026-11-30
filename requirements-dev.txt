@@ -1,0 +1,4 @@
+# Everything the app needs, plus tools for development and tests.
+# The deployed app only installs requirements.txt.
+-r requirements.txt
+pytest>=8.0,<10.0

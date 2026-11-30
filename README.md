@@ -122,7 +122,9 @@ It lists the models your key can use, marks the one configured in `config.py`, a
 python -m pytest
 ```
 
-The tests replace the Groq model with a fake one, so they run offline and use none of your free quota.
+The 41 tests replace the Groq model, the embedding model and Tesseract with small fakes, so they run offline in seconds and use none of your free quota. They cover PDF checks, page ranges, chunking, the OCR fallback, the disk cache, citations, follow-up rewriting, API-key handling and the Hit@k logic.
+
+GitHub Actions (`.github/workflows/tests.yml`) runs the same tests on every push and pull request, installing CPU-only PyTorch to keep the setup small.
 
 ## Retrieval evaluation
 

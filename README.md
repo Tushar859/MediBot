@@ -16,6 +16,7 @@ MediBot is a simple **Retrieval-Augmented Generation (RAG)** chatbot for asking 
 - Show source pages, provide example questions, and keep chat history during the current Streamlit session.
 - Choose a quick-start page range, custom range, or the full document for PDFs longer than 50 pages.
 - Save each FAISS index to disk, keyed by a SHA-256 hash of the PDF, so re-uploading the same PDF (even under another name, or after a restart) loads the saved index instead of embedding it again.
+- Understand follow-up questions: "What are its symptoms?" after "How is asthma treated?" is rewritten to "What are the symptoms of asthma?" before searching, and the app shows the rewritten search. The first question of a chat is searched as-is, with no extra API call.
 - Limit each browser session to 10 questions as a lightweight demo safeguard.
 
 ## How it works
@@ -31,7 +32,9 @@ Saved index for this PDF hash? → load it from faiss_index/ (skip the next step
    ↓
 Create embeddings, store them in FAISS, save the index to disk
    ↓
-Retrieve the 3 most relevant chunks for a question
+Follow-up question? → rewrite it into a standalone question using the last 3 chat turns
+   ↓
+Retrieve the 3 most relevant chunks for the (rewritten) question
    ↓
 Number them [1]–[3] and fill the prompt (LCEL: prompt | llm | parser)
    ↓
@@ -134,6 +137,7 @@ OCR is needed only for scanned/image-only pages. Streamlit Community Cloud insta
 
 ## Limitations
 
+- Follow-up rewriting uses one extra API call and depends on the model understanding the conversation; an unusual phrasing can be rewritten imperfectly. The rewritten search is shown above each answer so the user can see what was searched. Only the last 3 question/answer pairs are considered.
 - Answers are based on the three passages retrieved from the uploaded PDF. The model may miss information elsewhere in the document.
 - Image-only PDFs need OCR, which can take time and may not read low-quality scans accurately.
 - Large PDFs take longer to prepare. For documents over 50 pages, start with a smaller page range when possible.

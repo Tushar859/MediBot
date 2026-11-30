@@ -1,7 +1,8 @@
 """PDF indexing and question answering for MediBot.
 
 Indexing:  PDF -> text (OCR fallback) -> chunks -> embeddings -> FAISS
-Answering: question -> retriever -> prompt -> Groq LLM -> output parser -> answer + sources
+Answering: question -> (rewrite follow-ups using chat history) -> retriever -> prompt
+           -> Groq LLM -> output parser -> answer + sources
 """
 
 from __future__ import annotations
@@ -13,8 +14,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Callable
 
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_groq import ChatGroq
 
 import config
@@ -138,6 +140,58 @@ Rules:
 
 Sources:
 {sources}"""
+
+
+REWRITE_PROMPT = """You turn follow-up questions into standalone search queries.
+
+Using the conversation so far, rewrite the user's latest question so it makes sense on its own,
+without the conversation:
+- Replace words like "it", "its", "they" or "that" with what they refer to.
+- Complete short follow-ups using the previous question. Example: after "How is asthma treated?",
+  "What about migraine?" becomes "How is migraine treated?"
+- If the question already makes sense on its own, return it unchanged.
+Do NOT answer the question. Reply with the rewritten question only."""
+
+
+def recent_history(messages: list[dict], max_turns: int = config.HISTORY_TURNS) -> list[Any]:
+    """Convert the last few saved chat turns into LangChain messages for the rewriter.
+
+    Only the text is kept (not the sources), long answers are shortened, and only the last
+    `max_turns` question/answer pairs are used, so the rewrite prompt stays small and cheap.
+    """
+    recent = messages[-2 * max_turns :] if max_turns > 0 else []
+    history = []
+    for message in recent:
+        if message["role"] == "user":
+            history.append(HumanMessage(content=message["content"]))
+        else:
+            history.append(AIMessage(content=message["content"][: config.HISTORY_ANSWER_CHARS]))
+    return history
+
+
+def build_rewrite_chain(llm: Any) -> Any:
+    """LCEL chain that rewrites a follow-up question: Prompt -> LLM -> Output parser."""
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", REWRITE_PROMPT),
+            MessagesPlaceholder("history"),  # The recent conversation goes here.
+            ("human", "Latest question: {question}"),
+        ]
+    )
+    return prompt | llm | StrOutputParser()
+
+
+def make_search_query(question: str, history: list[Any], rewrite_chain: Any) -> str:
+    """Return the query to search with.
+
+    The first question of a chat is sent as-is (no extra API call). Later questions are
+    rewritten with the chat history, so "What are its symptoms?" becomes
+    "What are the symptoms of asthma?" before we search the PDF.
+    """
+    if not history:
+        return question
+    rewritten = rewrite_chain.invoke({"history": history, "question": question}).strip()
+    return rewritten or question  # Fall back to the original if the model returns nothing.
 
 
 def retrieve_sources(vectorstore: Any, question: str) -> list[Any]:

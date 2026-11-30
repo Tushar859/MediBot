@@ -13,9 +13,12 @@ import config
 from index_cache import load_or_build_index, pdf_hash
 from rag import (
     build_answer_chain,
+    build_rewrite_chain,
     create_llm,
     find_invalid_citations,
     format_sources,
+    make_search_query,
+    recent_history,
     retrieve_sources,
 )
 from ui import (
@@ -263,6 +266,8 @@ def friendly_error_message(exc: Exception) -> str:
 def render_message(message: dict) -> None:
     """Draw one saved chat turn: the text, any citation warning, and the sources."""
     with st.chat_message(message["role"]):
+        if message.get("search_query"):
+            st.caption(f"🔎 Searched the document for: {message['search_query']}")
         st.markdown(message["content"])
         if message.get("invalid_citations"):
             numbers = ", ".join(f"[{n}]" for n in message["invalid_citations"])
@@ -320,13 +325,22 @@ def render_chat(api_key: str) -> None:
         st.markdown(question)
     with st.chat_message("assistant"):
         try:
-            # Step 1: retrieve the closest chunks. We keep them to show as sources.
+            llm = create_llm(api_key)
+            # Step 0: turn a follow-up like "What are its symptoms?" into a standalone question.
+            # Skipped (no API call) for the first question of a chat.
+            history = recent_history(st.session_state.messages)
             with st.spinner("Searching the document…"):
-                sources = retrieve_sources(st.session_state.vectorstore, question)
+                search_query = make_search_query(question, history, build_rewrite_chain(llm))
+                # Step 1: retrieve the closest chunks. We keep them to show as sources.
+                sources = retrieve_sources(st.session_state.vectorstore, search_query)
+            rewritten = search_query if search_query != question else None
+            if rewritten:
+                st.caption(f"🔎 Searched the document for: {rewritten}")
             # Steps 2-4: prompt -> LLM -> parser, streamed to the screen as it is written.
-            chain = build_answer_chain(create_llm(api_key))
             answer = st.write_stream(
-                chain.stream({"sources": format_sources(sources), "question": question})
+                build_answer_chain(llm).stream(
+                    {"sources": format_sources(sources), "question": search_query}
+                )
             )
         except Exception as exc:
             st.error(friendly_error_message(exc))
@@ -339,6 +353,7 @@ def render_chat(api_key: str) -> None:
         {
             "role": "assistant",
             "content": answer,
+            "search_query": rewritten,
             "sources": sources,
             "invalid_citations": find_invalid_citations(answer, len(sources)),
         }

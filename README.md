@@ -5,6 +5,8 @@
 ![Streamlit](https://img.shields.io/badge/UI-Streamlit-ff4b4b)
 ![LangChain](https://img.shields.io/badge/RAG-LangChain%20LCEL-1c3c3c)
 
+**▶ Live demo: [medibot-rag-assistant.streamlit.app](https://medibot-rag-assistant.streamlit.app)** (free hosting, so the first load can take a minute while the app wakes up)
+
 **Ask questions about a medical PDF and get answers grounded in that document, with page citations.**
 MediBot is a Retrieval-Augmented Generation (RAG) app: it searches the uploaded PDF for the most relevant passages and answers only from them, using a free Groq-hosted LLM.
 
@@ -191,7 +193,8 @@ python -m evaluation.evaluate_retrieval --details
 
 **Things to know about the free hosting:**
 - The disk is temporary, so saved indexes are lost when the app restarts or redeploys. The app still works; it rebuilds the index on the next upload.
-- Free apps have limited memory. The embedding model and CPU PyTorch are fairly small, but MediBot hasn't been tested on Community Cloud yet, so very large PDFs may need a page range.
+- Free apps have limited memory. The live demo handled the 64-page DASH booklet (first 50 pages, 137 passages) without problems; much larger PDFs may need a page range.
+- Free apps go to sleep after a period without visitors; the next visitor wakes them up, which takes a minute.
 - Groq's free tier has rate limits. When one is reached, the app asks the user to wait a minute; each visitor session is also limited to 10 questions.
 
 ## Limitations

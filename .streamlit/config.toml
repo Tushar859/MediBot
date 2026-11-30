@@ -12,6 +12,7 @@ showWidgetBorder = true
 baseRadius = "0.6rem"
 font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap, sans-serif"
 headingFontWeights = 600
+headingFontSizes = ["2.1rem", "1.5rem", "1.2rem"]  # h1, h2, h3: calmer than the defaults.
 
 [theme.sidebar]
 backgroundColor = "#131A21"

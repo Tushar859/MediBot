@@ -37,6 +37,10 @@ def render_welcome() -> None:
         "Upload a medical guide or reference in the sidebar. MediBot answers from that "
         "document only, and shows the pages each answer came from."
     )
+    st.caption(
+        ":material/upload_file: Upload  →  :material/chat: Ask in plain language  →  "
+        ":material/menu_book: Check the cited pages"
+    )
     features = [
         (":material/fact_check:", "Grounded answers", "Every answer cites the passages it used, with page numbers."),
         (":material/forum:", "Follow-up questions", "Ask \"what about its symptoms?\" and MediBot keeps the context."),
@@ -47,7 +51,7 @@ def render_welcome() -> None:
             st.markdown(f"#### {icon}")
             st.markdown(f"**{title}**")
             st.caption(text)
-    st.info("Start by uploading a PDF in the sidebar.", icon=":material/arrow_back:")
+    st.markdown(":primary[:material/arrow_back: **Start by uploading a PDF in the sidebar.**]")
 
 
 def render_sources(docs: list[Any]) -> None:

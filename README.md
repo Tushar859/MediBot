@@ -72,6 +72,8 @@ There are two caches. **Session state** keeps the current index in memory for on
 ├── requirements.txt   # Python dependencies
 ├── packages.txt       # System packages for Streamlit Community Cloud (Tesseract)
 ├── check_groq_model.py  # Lists the models your key can use and sends one test request
+├── evaluation/        # Hit@k retrieval evaluation script and 20-question dataset
+├── data/              # Sample PDF goes here (git-ignored, see Retrieval evaluation)
 ├── tests/             # Pytest tests (no real API calls)
 └── .streamlit/
     └── secrets.toml.example  # Template for the local GROQ_API_KEY secret
@@ -121,6 +123,36 @@ python -m pytest
 ```
 
 The tests replace the Groq model with a fake one, so they run offline and use none of your free quota.
+
+## Retrieval evaluation
+
+MediBot's answers can only be as good as the passages it retrieves, so retrieval is measured separately, without any LLM calls (no API key or quota needed).
+
+**Sample document:** *Your Guide to Lowering Your Blood Pressure With DASH* (NHLBI, NIH Publication No. 06-4082, revised 2006, 64 pages). NHLBI states that most information on its website is in the public domain, asking that publications not be changed or used for endorsement. The PDF is **not** stored in this repository; download it into `data/`:
+
+```powershell
+Invoke-WebRequest https://www.nhlbi.nih.gov/files/docs/public/heart/new_dash.pdf -OutFile data\new_dash.pdf -UseBasicParsing
+```
+
+**Dataset:** `evaluation/questions.json` has 20 questions with the PDF page(s) that contain each answer. Page numbers are PDF pages (1 = cover), the same numbers MediBot cites; they are not the booklet's printed page numbers. Each question has `"verified": false` until a person has checked its expected pages in the PDF.
+
+**Metric:** for each question, the top 3 chunks are retrieved. It is a **hit** if at least one of them comes from an expected page. **Hit@3 = hits ÷ questions.** Hit@1 (only the first chunk counts) is also reported.
+
+```powershell
+python -m evaluation.evaluate_retrieval --details
+```
+
+```powershell
+python -m evaluation.evaluate_retrieval --verified-only
+```
+
+The script builds a fresh index for chunk sizes 300, 500 and 800 characters (each with 10% overlap) and prints Hit@1 and Hit@3 for each. While any question is unverified, the output is labelled **PROVISIONAL**.
+
+**Limitations of page-based evaluation:**
+- A hit means the right *page* was retrieved, not that the retrieved chunk contains the answer, or that the final LLM answer is correct.
+- Some facts appear on several pages; any page missing from `expected_pages` turns a correct retrieval into a "miss".
+- With 20 questions, one question changes the score by 5 percentage points, so small differences between chunk sizes may be noise.
+- The questions come from one booklet, so results may not carry over to other documents.
 
 ## OCR setup
 

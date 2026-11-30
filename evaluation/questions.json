@@ -1,0 +1,28 @@
+{
+  "document": "Your Guide to Lowering Your Blood Pressure With DASH (NIH Publication No. 06-4082, revised April 2006)",
+  "source_url": "https://www.nhlbi.nih.gov/files/docs/public/heart/new_dash.pdf",
+  "page_numbering": "expected_pages are PDF page numbers (1 = the cover), the same numbers MediBot shows in its sources. They are NOT the printed page numbers: printed page 1 (Introduction) is PDF page 7.",
+  "how_to_verify": "Open the PDF, go to each expected page, and confirm the answer is there. Add any other page that also answers the question. Then set verified to true.",
+  "questions": [
+    {"id": 1, "question": "What does the abbreviation DASH stand for?", "expected_pages": [7], "where": "Introduction, first paragraph", "verified": false},
+    {"id": 2, "question": "How many milligrams of sodium does an average American man eat each day?", "expected_pages": [7], "where": "Introduction, last paragraph", "verified": false},
+    {"id": 3, "question": "Which systolic and diastolic readings count as hypertension?", "expected_pages": [10], "where": "Box 1, blood pressure levels table", "verified": false},
+    {"id": 4, "question": "Roughly what share of adults in the US have high blood pressure?", "expected_pages": [9], "where": "What Is High Blood Pressure? section", "verified": false},
+    {"id": 5, "question": "What daily potassium target was used in the DASH research?", "expected_pages": [11], "where": "Box 2, daily nutrient goals", "verified": false},
+    {"id": 6, "question": "How soon after starting the eating plan did blood pressure go down?", "expected_pages": [13], "where": "Results of the first DASH study", "verified": false},
+    {"id": 7, "question": "How many participants were in the second DASH study on sodium?", "expected_pages": [13], "where": "Second DASH study paragraph", "verified": false},
+    {"id": 8, "question": "How many servings of grains should I eat per day on a 2,000 calorie plan?", "expected_pages": [14, 32], "where": "Box 3 servings table; also the Box 14 tracking form", "verified": false},
+    {"id": 9, "question": "How many egg yolks per week are allowed?", "expected_pages": [15], "where": "Box 3 footnote about eggs", "verified": false},
+    {"id": 10, "question": "How much table salt is equal to 2,300 mg of sodium?", "expected_pages": [18], "where": "Paragraph on sodium amounts", "verified": false},
+    {"id": 11, "question": "Can eating more fiber on this diet upset my stomach, and how do I prevent it?", "expected_pages": [18], "where": "Paragraph on bloating and diarrhea", "verified": false},
+    {"id": 12, "question": "Where does most of the salt in the American diet come from?", "expected_pages": [18, 22], "where": "Processed foods paragraph; Box 7 note", "verified": false},
+    {"id": 13, "question": "How many minutes of exercise a day are recommended?", "expected_pages": [18, 20, 32], "where": "Weight loss paragraph; Box 6; Box 14 activity log", "verified": false},
+    {"id": 14, "question": "Should potassium come from pills or from food?", "expected_pages": [21], "where": "Potassium paragraph", "verified": false},
+    {"id": 15, "question": "How can I eat less salt when I go to a restaurant?", "expected_pages": [24], "where": "Box 9, eating out", "verified": false},
+    {"id": 16, "question": "What sodium percent daily value on a nutrition label is considered high?", "expected_pages": [25], "where": "Box 10, Nutrition Facts labels", "verified": false},
+    {"id": 17, "question": "What does a 'low sodium' claim on a food package mean?", "expected_pages": [26], "where": "Box 11, label language", "verified": false},
+    {"id": 18, "question": "Should I stop taking my blood pressure medicine once I start this diet?", "expected_pages": [29], "where": "Getting started section, important note", "verified": false},
+    {"id": 19, "question": "How large should a portion of meat be at one meal?", "expected_pages": [30], "where": "Box 13, treat meats as one part of the meal", "verified": false},
+    {"id": 20, "question": "How much sodium is in one serving of the vegetarian spaghetti sauce?", "expected_pages": [52], "where": "Vegetarian Spaghetti Sauce recipe", "verified": false}
+  ]
+}

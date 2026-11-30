@@ -93,6 +93,12 @@ streamlit run app.py
 
 Streamlit will print a local URL, usually `http://localhost:8501`.
 
+The look (dark theme, teal accent, Inter font) is set in `.streamlit/config.toml` using Streamlit's built-in theme options. That file also turns off Streamlit's file watcher, which otherwise prints harmless `torchvision` tracebacks from the `transformers` library. While editing code, turn auto-reload back on:
+
+```powershell
+streamlit run app.py --server.fileWatcherType auto
+```
+
 ### Configure the Groq API key (free)
 
 1. Create a free key at <https://console.groq.com/keys>. No paid plan is needed; the free tier has rate limits.

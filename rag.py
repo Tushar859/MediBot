@@ -131,7 +131,8 @@ SYSTEM_PROMPT = """You are MediBot, a careful assistant that answers questions a
 
 Rules:
 - Answer ONLY from the numbered sources below. Do not use outside knowledge.
-- After each fact, cite the source it came from as [1], [2] or [3]. Only cite numbers that appear below.
+- After each fact, cite the source it came from as [1], [2] or [3], using plain square brackets.
+  Only cite numbers that appear below.
 - If the sources do not contain the answer, say: "I couldn't find this in the uploaded document."
 - Do not diagnose, prescribe, or give personal medical advice. If the user asks for personal advice,
   add a short reminder to consult a qualified clinician.
@@ -242,5 +243,6 @@ def find_invalid_citations(answer: str, source_count: int) -> list[int]:
 
     The regex only *reads* the answer; it never changes the text the user sees.
     """
-    cited_numbers = {int(number) for number in re.findall(r"\[(\d+)\]", answer)}
+    # Some models write full-width brackets like 【1】 instead of [1], so accept both.
+    cited_numbers = {int(number) for number in re.findall(r"[\[【](\d+)[\]】]", answer)}
     return sorted(n for n in cited_numbers if not 1 <= n <= source_count)

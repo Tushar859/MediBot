@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import os
 from typing import Any
 
@@ -22,20 +21,19 @@ from rag import (
     retrieve_sources,
 )
 from ui import (
+    APP_ICON,
     EXAMPLE_QUESTIONS,
+    USER_ICON,
     count_pdf_pages,
-    render_disclaimer,
-    render_examples,
-    render_page_header,
     render_sources,
+    render_welcome,
 )
 
-
-# Set the browser tab title, icon, and wide layout before drawing the page.
+# Layout: the sidebar holds the PDF and controls; the main area is the chat.
 st.set_page_config(
-    page_title="MediBot | Medical Knowledge Assistant",
-    page_icon="🩺",
-    layout="wide",
+    page_title="MediBot · Medical document assistant",
+    page_icon=APP_ICON,
+    layout="centered",
     initial_sidebar_state="expanded",
 )
 
@@ -93,93 +91,97 @@ def clear_current_document() -> None:
     st.session_state.pending_question = None
 
 
+def clear_chat() -> None:
+    """Empty the conversation but keep the PDF."""
+    st.session_state.messages = []
+
+
 def queue_question(question: str) -> None:
     """Remember a sample question until the next Streamlit rerun."""
     st.session_state.pending_question = question
 
 
-def render_upload_section() -> tuple[Any, tuple[int, int] | None]:
-    """Show the PDF uploader and return the upload plus selected page range."""
-    # The upload panel returns the selected PDF to the rest of the app.
-    with st.container(border=True):
-        st.markdown('<div class="step-label">Step 1 · Add your reference</div>', unsafe_allow_html=True)
-        st.subheader("Start with a reference PDF")
-        st.markdown(
-            '<div class="muted-copy">Choose a medical encyclopedia or another trusted reference. '
-            "MediBot prepares it for search in this session.</div>",
-            unsafe_allow_html=True,
+def choose_page_range(uploaded: Any) -> tuple[int, int] | None:
+    """For long PDFs, let the user index only part of it (faster to prepare)."""
+    page_count = count_pdf_pages(uploaded.getvalue())
+    if not page_count:
+        return None
+    if page_count <= config.LARGE_PDF_PAGES:
+        return (1, page_count)
+
+    file_key = pdf_hash(uploaded.getvalue())[:12]
+    quick = f"First {config.LARGE_PDF_PAGES} pages (fastest)"
+    choice = st.radio(
+        f"This PDF has {page_count} pages. Which pages should MediBot search?",
+        [quick, "A page range", f"All {page_count} pages"],
+        key=f"pdf_scope_{file_key}",
+    )
+    if choice == quick:
+        return (1, config.LARGE_PDF_PAGES)
+    if choice == "A page range":
+        return st.slider(
+            "Pages to search",
+            min_value=1,
+            max_value=page_count,
+            value=(1, config.LARGE_PDF_PAGES),
+            key=f"pdf_pages_{file_key}",
         )
+    return (1, page_count)
+
+
+def render_sidebar_upload() -> tuple[Any, tuple[int, int] | None]:
+    """Top of the sidebar: the PDF uploader and page-range options."""
+    with st.sidebar:
         uploaded = st.file_uploader(
-            "Upload a PDF",
+            "Medical PDF",
             type=["pdf"],
-            label_visibility="collapsed",
             key=f"pdf_upload_{st.session_state.uploader_version}",
+            help="Text PDFs and scanned PDFs both work. Scanned pages take longer.",
         )
-        file_col, action_col = st.columns([3, 1])
-        if uploaded:
-            size_mb = uploaded.size / (1024 * 1024)
-            file_col.markdown(
-                f'<div class="document-meta">📄 <b>{html.escape(uploaded.name)}</b> · {size_mb:.2f} MB</div>',
-                unsafe_allow_html=True,
-            )
-            action_col.button("Remove PDF", on_click=clear_current_document, use_container_width=True)
-            page_count = count_pdf_pages(uploaded.getvalue())
-            page_range = None
-            if page_count and page_count > config.LARGE_PDF_PAGES:
-                file_key = pdf_hash(uploaded.getvalue())[:12]
-                choice = st.radio(
-                    f"Choose how much of this {page_count}-page PDF to prepare",
-                    [
-                        "Quick start · first 50 pages",
-                        "Choose a page range",
-                        f"Full document · all {page_count} pages",
-                    ],
-                    horizontal=True,
-                    key=f"pdf_scope_{file_key}",
-                )
-                if choice.startswith("Quick start"):
-                    page_range = (1, 50)
-                    st.caption(
-                        "Quick start searches pages 1–50 only. Choose Full document if your answer "
-                        "may be later in the PDF."
-                    )
-                elif choice.startswith("Choose"):
-                    page_range = st.slider(
-                        "Select the pages to search",
-                        min_value=1,
-                        max_value=page_count,
-                        value=(1, min(50, page_count)),
-                        key=f"pdf_pages_{file_key}",
-                    )
-                    st.caption(
-                        f"MediBot will search pages {page_range[0]}–{page_range[1]} only. "
-                        "Use the full-document option to include every page."
-                    )
-                else:
-                    page_range = (1, page_count)
-                    st.caption("The full document is selected; scanned PDFs may take longer to prepare.")
-            elif page_count:
-                page_range = (1, page_count)
-                st.caption(f"{page_count} pages will be prepared.")
-        else:
-            page_range = None
-            file_col.caption("Text PDFs and scanned PDFs are supported. Scanned pages may take longer to read.")
-        st.caption(
-            "The PDF's text index is saved on this server so a re-upload loads faster. "
-            "Don't upload personal medical records."
-        )
+        page_range = choose_page_range(uploaded) if uploaded else None
     return uploaded, page_range
 
 
-def render_get_started_section() -> None:
-    """Explain the two steps in plain language."""
-    with st.container(border=True):
-        st.markdown('<div class="step-label">Step 2 · Ask</div>', unsafe_allow_html=True)
-        st.subheader("Get started")
-        st.markdown(
-            '<div class="muted-copy">After the PDF is ready, ask your own question or choose an '
-            "example below. Answers include the passages and page numbers used.</div>",
-            unsafe_allow_html=True,
+def render_sidebar_status() -> None:
+    """Middle of the sidebar: document card, question counter, and buttons."""
+    vectorstore = st.session_state.vectorstore
+    remaining = max(0, config.QUESTION_LIMIT - st.session_state.question_count)
+    page_range = st.session_state.active_page_range
+    with st.sidebar:
+        with st.container(border=True):
+            st.markdown(f":material/description: **{st.session_state.active_pdf_name}**")
+            pages = f"Pages {page_range[0]}–{page_range[1]} · " if page_range else ""
+            st.caption(f"{pages}{vectorstore.index.ntotal} passages indexed")
+            if st.session_state.index_from_disk:
+                st.badge("Loaded from saved index", icon=":material/bolt:", color="green")
+            else:
+                st.badge("Indexed and saved", icon=":material/check:", color="primary")
+        st.progress(
+            remaining / config.QUESTION_LIMIT,
+            text=f"{remaining} of {config.QUESTION_LIMIT} questions left",
+        )
+        st.button(
+            "Clear chat",
+            icon=":material/delete_sweep:",
+            on_click=clear_chat,
+            disabled=not st.session_state.messages,
+            width="stretch",
+        )
+        st.button(
+            "Remove PDF",
+            icon=":material/close:",
+            on_click=clear_current_document,
+            width="stretch",
+        )
+
+
+def render_sidebar_footer() -> None:
+    """Notes that should always be visible."""
+    with st.sidebar:
+        st.divider()
+        st.caption(
+            ":material/info: MediBot answers only from your PDF and is not medical advice. "
+            "The PDF's text index is saved on this server, so don't upload personal records."
         )
 
 
@@ -208,7 +210,8 @@ def prepare_document(uploaded: Any, page_range: tuple[int, int] | None) -> None:
     try:
         from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-        with st.status("Preparing your PDF…", expanded=True) as status:
+        progress_area = st.empty()  # Shows the steps while working, then disappears.
+        with progress_area.status("Preparing your PDF…", expanded=True) as status:
             status.update(label="Loading the document search model…", state="running")
             embeddings = load_embeddings()
             splitter = RecursiveCharacterTextSplitter(
@@ -233,6 +236,8 @@ def prepare_document(uploaded: Any, page_range: tuple[int, int] | None) -> None:
             )
             done_label = "Loaded the saved index" if from_disk else "PDF indexed and saved"
             status.update(label=done_label, state="complete", expanded=False)
+        progress_area.empty()
+        st.toast(done_label, icon=":material/check_circle:")
 
         st.session_state.vectorstore = vectorstore
         st.session_state.index_from_disk = from_disk
@@ -265,15 +270,17 @@ def friendly_error_message(exc: Exception) -> str:
 
 def render_message(message: dict) -> None:
     """Draw one saved chat turn: the text, any citation warning, and the sources."""
-    with st.chat_message(message["role"]):
+    avatar = APP_ICON if message["role"] == "assistant" else USER_ICON
+    with st.chat_message(message["role"], avatar=avatar):
         if message.get("search_query"):
-            st.caption(f"🔎 Searched the document for: {message['search_query']}")
+            st.caption(f":material/search: Searched the document for: {message['search_query']}")
         st.markdown(message["content"])
         if message.get("invalid_citations"):
             numbers = ", ".join(f"[{n}]" for n in message["invalid_citations"])
             st.warning(
                 f"The answer cites {numbers}, which doesn't match any retrieved source. "
-                "Treat that part with caution."
+                "Treat that part with caution.",
+                icon=":material/warning:",
             )
         if message.get("sources"):
             render_sources(message["sources"])
@@ -283,47 +290,42 @@ def render_chat(api_key: str) -> None:
     """Display chat history, sample prompts, and the question input."""
     # The demo cap is tracked for this visitor's current Streamlit session.
     remaining = max(0, config.QUESTION_LIMIT - st.session_state.question_count)
-    title_col, limit_col, clear_col = st.columns([3, 1.5, 1])
-    page_range = st.session_state.active_page_range
-    page_label = f" · pages {page_range[0]}–{page_range[1]}" if page_range else ""
-    title_col.markdown(f"### Chat about {st.session_state.active_pdf_name}{page_label}")
-    limit_col.caption(f"{remaining} / {config.QUESTION_LIMIT} questions left")
-    if st.session_state.messages:
-        clear_col.button(
-            "Clear chat", on_click=st.session_state.messages.clear, use_container_width=True
-        )
 
     # Repaint saved turns after each Streamlit rerun.
     for message in st.session_state.messages:
         render_message(message)
 
     if not st.session_state.messages and remaining:
-        st.markdown("**Choose a sample question to get started**")
-        columns = st.columns(3)
-        for index, (column, sample) in enumerate(zip(columns, EXAMPLE_QUESTIONS)):
-            column.button(
-                sample,
-                key=f"sample_{index}",
-                on_click=queue_question,
-                args=(sample,),
-                use_container_width=True,
-            )
+        st.subheader(f"Ask about {st.session_state.active_pdf_name}")
+        st.caption("Try one of these, or type your own question below.")
+        with st.container(horizontal=True):  # Buttons sit in a row and wrap when space runs out.
+            for index, sample in enumerate(EXAMPLE_QUESTIONS):
+                st.button(
+                    sample,
+                    key=f"sample_{index}",
+                    icon=":material/chat_bubble:",
+                    on_click=queue_question,
+                    args=(sample,),
+                )
 
     if not remaining:
-        st.info(f"You've used the {config.QUESTION_LIMIT}-question demo limit for this session.")
+        st.info(
+            f"You've used the {config.QUESTION_LIMIT}-question demo limit for this session.",
+            icon=":material/hourglass_empty:",
+        )
         return
 
     # Read either typed text or a sample button, then clear the queued sample.
-    question = st.chat_input("Ask a question about the uploaded reference…")
+    question = st.chat_input("Ask about your document…")
     queued_question = st.session_state.pending_question
     st.session_state.pending_question = None
     question = question or queued_question
     if not question:
         return
 
-    with st.chat_message("user"):
+    with st.chat_message("user", avatar=USER_ICON):
         st.markdown(question)
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar=APP_ICON):
         try:
             llm = create_llm(api_key)
             # Step 0: turn a follow-up like "What are its symptoms?" into a standalone question.
@@ -335,7 +337,7 @@ def render_chat(api_key: str) -> None:
                 sources = retrieve_sources(st.session_state.vectorstore, search_query)
             rewritten = search_query if search_query != question else None
             if rewritten:
-                st.caption(f"🔎 Searched the document for: {rewritten}")
+                st.caption(f":material/search: Searched the document for: {rewritten}")
             # Steps 2-4: prompt -> LLM -> parser, streamed to the screen as it is written.
             answer = st.write_stream(
                 build_answer_chain(llm).stream(
@@ -343,7 +345,7 @@ def render_chat(api_key: str) -> None:
                 )
             )
         except Exception as exc:
-            st.error(friendly_error_message(exc))
+            st.error(friendly_error_message(exc), icon=":material/error:")
             return  # A failed answer is not saved and does not use up a question.
 
     # Save the finished turn, then rerun so the history (and counter) redraw cleanly.
@@ -362,33 +364,30 @@ def render_chat(api_key: str) -> None:
 
 
 def main() -> None:
-    """Run the page in order: layout, upload, index, then chat."""
-    # Page order: welcome and upload, then PDF preparation, then chat.
+    """Draw the page: sidebar (PDF and controls) on the left, chat in the main area."""
     initialize_session()
-    render_page_header()
+    st.sidebar.markdown(f"## {APP_ICON} MediBot")
+    st.sidebar.caption("Answers from your medical PDFs, with page citations.")
 
     api_key = get_groq_api_key()
     if not api_key:
         st.error(
             "MediBot's chat service isn't configured. Add `GROQ_API_KEY` to "
             "`.streamlit/secrets.toml` (local) or to the app's Secrets settings (Streamlit Cloud). "
-            "Get a free key at https://console.groq.com/keys"
+            "Get a free key at https://console.groq.com/keys",
+            icon=":material/key_off:",
         )
         return
 
-    uploaded, page_range = render_upload_section()
-    render_get_started_section()
-    render_disclaimer()
-
+    uploaded, page_range = render_sidebar_upload()
     if not uploaded:
-        # Preview cards only; once a PDF is ready the same questions become clickable buttons.
-        render_examples()
-        st.info("Upload a PDF to prepare the reference and start asking questions.")
+        render_welcome()
+        render_sidebar_footer()
         return
 
     prepare_document(uploaded, page_range)
-    reused = " · loaded from saved index, no re-embedding" if st.session_state.index_from_disk else ""
-    st.success(f"Document ready: **{st.session_state.active_pdf_name}**{reused}")
+    render_sidebar_status()
+    render_sidebar_footer()
     render_chat(api_key)
 
 

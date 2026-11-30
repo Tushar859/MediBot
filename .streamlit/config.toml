@@ -1,7 +1,27 @@
+# MediBot's look, set with Streamlit's official theme options (no CSS hacks needed).
+# Docs: https://docs.streamlit.io/develop/concepts/configuration/theming
+
 [theme]
-# The page CSS in ui.py is designed for a dark layout; pin the theme so it doesn't follow the viewer's OS.
 base = "dark"
-primaryColor = "#48c4ad"
-backgroundColor = "#11191c"
-secondaryBackgroundColor = "#1b292d"
-textColor = "#eaf2f3"
+primaryColor = "#2DD4BF"             # Teal accent: buttons, links, progress bar.
+backgroundColor = "#0F1419"          # Deep slate, softer than pure black.
+secondaryBackgroundColor = "#1A222B" # Chat bubbles, inputs, cards.
+textColor = "#E6EDF3"
+borderColor = "#2A3540"
+showWidgetBorder = true
+baseRadius = "0.6rem"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap, sans-serif"
+headingFontWeights = 600
+
+[theme.sidebar]
+backgroundColor = "#131A21"
+secondaryBackgroundColor = "#1A222B"
+
+[client]
+toolbarMode = "minimal"              # Hide the developer "Deploy" menu from visitors.
+
+[server]
+# Streamlit's file watcher inspects every imported module, which makes the `transformers`
+# library print dozens of harmless "No module named 'torchvision'" tracebacks.
+# While editing code, run:  streamlit run app.py --server.fileWatcherType auto
+fileWatcherType = "none"

@@ -69,6 +69,11 @@ def test_find_invalid_citations_accepts_valid_or_missing_citations():
     assert find_invalid_citations("No citations here.", source_count=3) == []
 
 
+def test_find_invalid_citations_also_reads_full_width_brackets():
+    # GPT-OSS sometimes writes 【1】 instead of [1]; a fake 【7】 must still be caught.
+    assert find_invalid_citations("Headache 【1】 and fatigue 【7】.", source_count=3) == [7]
+
+
 def test_find_invalid_citations_flags_zero_and_reports_each_number_once():
     assert find_invalid_citations("Bad [0] and [4] and [4] again.", source_count=3) == [0, 4]
 

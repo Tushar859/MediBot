@@ -14,6 +14,9 @@ CHUNK_SIZE = 500  # Characters per chunk.
 CHUNK_OVERLAP = 50  # Characters shared between neighbouring chunks.
 TOP_K = 3  # Number of chunks retrieved for each question.
 
+# --- Saved indexes (disk cache) ---
+INDEX_CACHE_DIR = "faiss_index"  # One sub-folder per PDF + page range + chunk settings. Git-ignored.
+
 # --- App limits ---
 QUESTION_LIMIT = 10  # Questions per browser session, to protect the free API quota.
 LARGE_PDF_PAGES = 50  # PDFs longer than this get the page-range options.

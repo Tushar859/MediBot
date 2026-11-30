@@ -15,6 +15,7 @@ MediBot is a simple **Retrieval-Augmented Generation (RAG)** chatbot for asking 
 - Say "I couldn't find this in the uploaded document" when the retrieved passages don't contain the answer.
 - Show source pages, provide example questions, and keep chat history during the current Streamlit session.
 - Choose a quick-start page range, custom range, or the full document for PDFs longer than 50 pages.
+- Save each FAISS index to disk, keyed by a SHA-256 hash of the PDF, so re-uploading the same PDF (even under another name, or after a restart) loads the saved index instead of embedding it again.
 - Limit each browser session to 10 questions as a lightweight demo safeguard.
 
 ## How it works
@@ -26,7 +27,9 @@ Extract text (OCR for scanned pages)
    ↓
 Split text into overlapping chunks
    ↓
-Create embeddings and store them in FAISS
+Saved index for this PDF hash? → load it from faiss_index/ (skip the next step)
+   ↓
+Create embeddings, store them in FAISS, save the index to disk
    ↓
 Retrieve the 3 most relevant chunks for a question
    ↓
@@ -37,7 +40,9 @@ Stream the Groq model's answer
 Show the answer, citation check, and source pages
 ```
 
-The PDF and FAISS index are held in the running app's session while the user works with the document. They are not saved as a permanent document library by MediBot. The Groq API key belongs to the app owner; visitors do not need their own key.
+There are two caches. **Session state** keeps the current index in memory for one browser tab, so follow-up questions don't touch the disk. The **disk cache** (`faiss_index/`, one folder per PDF hash + page range + chunk settings) keeps indexes between uploads and restarts. A folder is reused only if its `info.json` exists (written last, so an interrupted save is ignored) and records the same embedding model and chunk settings; a damaged index is rebuilt automatically.
+
+> **Security note:** FAISS stores chunk texts in a Python pickle file (`index.pkl`), and loading a pickle can execute code. MediBot only loads index folders that it wrote itself, under names derived from a hash it computed. Never copy index files from an untrusted source into `faiss_index/`. The Groq API key belongs to the app owner; visitors do not need their own key.
 
 ## Technology
 
@@ -58,6 +63,7 @@ The PDF and FAISS index are held in the running app's session while the user wor
 .
 ├── config.py          # All settings: model name, chunk size, top-k, limits
 ├── app.py             # Streamlit page, upload flow, session state, and chat
+├── index_cache.py     # PDF hashing and saving/loading FAISS indexes on disk
 ├── rag.py             # PDF processing, OCR, FAISS indexing, retrieval, and answers
 ├── ui.py              # Styling, sample questions, source display, and page helpers
 ├── requirements.txt   # Python dependencies
@@ -132,7 +138,9 @@ OCR is needed only for scanned/image-only pages. Streamlit Community Cloud insta
 - Image-only PDFs need OCR, which can take time and may not read low-quality scans accurately.
 - Large PDFs take longer to prepare. For documents over 50 pages, start with a smaller page range when possible.
 - The 10-question limit applies to each Streamlit session; it is not a shared, account-wide quota.
-- Uploaded PDFs are processed by the app server for the current session. Do not upload sensitive personal or medical records to a public demo.
+- The extracted text of uploaded PDFs is saved on the server in `faiss_index/`. Do not upload sensitive personal or medical records to a public demo.
+- The disk cache is never cleaned up automatically; delete `faiss_index/` to free space. On Streamlit Community Cloud the disk is temporary, so saved indexes disappear when the app restarts or redeploys. The app still works; it just rebuilds the index.
+- A cache hit skips embedding the PDF, but a freshly started server still loads the embedding model once, because each question also has to be embedded.
 - Groq's free tier has rate limits, and Groq can retire models. The model name lives in `config.py`, and `check_groq_model.py` shows which models are currently available.
 
 ## License

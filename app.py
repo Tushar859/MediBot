@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import html
 import os
 from typing import Any
@@ -11,9 +10,9 @@ import groq
 import streamlit as st
 
 import config
+from index_cache import load_or_build_index, pdf_hash
 from rag import (
     build_answer_chain,
-    build_vectorstore,
     create_llm,
     find_invalid_citations,
     format_sources,
@@ -70,6 +69,7 @@ def initialize_session() -> None:
         "active_pdf_name": None,
         "active_page_range": None,
         "vectorstore": None,
+        "index_from_disk": False,
         "question_count": 0,
         "pending_question": None,
         "uploader_version": 0,
@@ -123,7 +123,7 @@ def render_upload_section() -> tuple[Any, tuple[int, int] | None]:
             page_count = count_pdf_pages(uploaded.getvalue())
             page_range = None
             if page_count and page_count > config.LARGE_PDF_PAGES:
-                file_key = hashlib.sha256(uploaded.getvalue()).hexdigest()[:12]
+                file_key = pdf_hash(uploaded.getvalue())[:12]
                 choice = st.radio(
                     f"Choose how much of this {page_count}-page PDF to prepare",
                     [
@@ -161,7 +161,10 @@ def render_upload_section() -> tuple[Any, tuple[int, int] | None]:
         else:
             page_range = None
             file_col.caption("Text PDFs and scanned PDFs are supported. Scanned pages may take longer to read.")
-        st.caption("Your PDF is processed for this session. Choose another file above to replace it.")
+        st.caption(
+            "The PDF's text index is saved on this server so a re-upload loads faster. "
+            "Don't upload personal medical records."
+        )
     return uploaded, page_range
 
 
@@ -178,11 +181,16 @@ def render_get_started_section() -> None:
 
 
 def prepare_document(uploaded: Any, page_range: tuple[int, int] | None) -> None:
-    """Build a search index when the selected PDF changes."""
-    # A content hash lets us reuse the index while the user asks follow-up questions.
+    """Get a search index for the selected PDF: from this session, from disk, or built fresh.
+
+    Two different caches are involved:
+    - st.session_state keeps the index in memory for this browser tab, so follow-up questions
+      don't even touch the disk. It is lost when the tab closes or the server restarts.
+    - index_cache saves the index to disk, so the same PDF uploaded later (even after a
+      restart) loads in seconds instead of being embedded again.
+    """
     pdf_bytes = uploaded.getvalue()
-    pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
-    document_key = f"{pdf_hash}:{page_range or 'all'}"
+    document_key = f"{pdf_hash(pdf_bytes)}:{page_range or 'all'}"
     if st.session_state.active_document_key == document_key:
         return
 
@@ -212,7 +220,7 @@ def prepare_document(uploaded: Any, page_range: tuple[int, int] | None) -> None:
                     label=f"Preparing PDF pages {page_range[0]}–{page_range[1]}…",
                     state="running",
                 )
-            vectorstore = build_vectorstore(
+            vectorstore, from_disk = load_or_build_index(
                 pdf_bytes,
                 uploaded.name,
                 embeddings,
@@ -220,9 +228,11 @@ def prepare_document(uploaded: Any, page_range: tuple[int, int] | None) -> None:
                 page_range=page_range,
                 on_stage=show_stage,
             )
-            status.update(label="PDF ready to use", state="complete", expanded=False)
+            done_label = "Loaded the saved index" if from_disk else "PDF indexed and saved"
+            status.update(label=done_label, state="complete", expanded=False)
 
         st.session_state.vectorstore = vectorstore
+        st.session_state.index_from_disk = from_disk
         st.session_state.active_document_key = document_key
         st.session_state.active_pdf_name = uploaded.name
         st.session_state.active_page_range = page_range
@@ -362,7 +372,8 @@ def main() -> None:
         return
 
     prepare_document(uploaded, page_range)
-    st.success(f"Document ready: **{st.session_state.active_pdf_name}**")
+    reused = " · loaded from saved index, no re-embedding" if st.session_state.index_from_disk else ""
+    st.success(f"Document ready: **{st.session_state.active_pdf_name}**{reused}")
     render_chat(api_key)
 
 

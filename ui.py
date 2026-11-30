@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from io import BytesIO
-from pathlib import Path
 from typing import Any
 
 import streamlit as st
@@ -71,22 +70,21 @@ def render_page_header() -> None:
 
 
 def render_sources(docs: list[Any]) -> None:
-    """Show source names, page numbers, and retrieved text excerpts."""
+    """Show page numbers and retrieved text excerpts."""
     # Each retrieved chunk carries its original PDF page in its metadata.
     # The numbers here are the same [1], [2], [3] the model was told to cite.
+    # The file name isn't shown per source: an index loaded from disk keeps the name the PDF
+    # had when it was first uploaded, and the chat title already shows the current name.
     pages = ", ".join(
         f"[{index}] p.{doc.metadata['page'] + 1}" if isinstance(doc.metadata.get("page"), int) else f"[{index}]"
         for index, doc in enumerate(docs, start=1)
     )
     with st.expander(f"📚 Sources · {pages}", expanded=False):
         for index, doc in enumerate(docs, start=1):
-            source = Path(str(doc.metadata.get("source", "Uploaded PDF"))).name
             page = doc.metadata.get("page")
-            if isinstance(page, int):
-                st.markdown(f"**[{index}] · PDF page {page + 1}**")
-            else:
-                st.markdown(f"**[{index}]**")
-            st.caption(f"{source}{' · OCR text' if doc.metadata.get('ocr') else ''}")
+            heading = f"**[{index}] · PDF page {page + 1}**" if isinstance(page, int) else f"**[{index}]**"
+            ocr_note = " · _text read with OCR_" if doc.metadata.get("ocr") else ""
+            st.markdown(heading + ocr_note)
             st.caption(doc.page_content)
             if index < len(docs):
                 st.divider()

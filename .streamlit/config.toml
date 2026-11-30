@@ -1,0 +1,7 @@
+[theme]
+# The page CSS in ui.py is designed for a dark layout; pin the theme so it doesn't follow the viewer's OS.
+base = "dark"
+primaryColor = "#48c4ad"
+backgroundColor = "#11191c"
+secondaryBackgroundColor = "#1b292d"
+textColor = "#eaf2f3"

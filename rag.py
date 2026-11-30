@@ -39,6 +39,9 @@ def build_vectorstore(
         Path(temp_path).unlink(missing_ok=True)
 
     total_pages = len(pages)
+    # Remember each page's zero-based position in the PDF before any range slicing.
+    for position, page in enumerate(pages):
+        page.metadata.setdefault("page", position)
     if page_range:
         start_page, end_page = page_range
         if start_page < 1 or end_page < start_page:
@@ -79,9 +82,7 @@ def build_vectorstore(
                 for index, page in enumerate(blank_pages, start=1):
                     if on_stage and (index == 1 or index % 10 == 0 or index == len(blank_pages)):
                         on_stage(f"Reading scanned pages with OCR ({index}/{len(blank_pages)})…")
-                    if page.page_content.strip():
-                        continue
-                    original_page = int(page.metadata.get("page", index - 1))
+                    original_page = int(page.metadata["page"])
                     image = pdf_document[original_page].render(scale=1.5).to_pil()
                     page_text = pytesseract.image_to_string(image, lang="eng").strip()
                     if page_text:

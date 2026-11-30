@@ -38,16 +38,6 @@ def render_page_header() -> None:
         .stApp, [data-testid="stAppViewContainer"] { background: #11191c; color: #eaf2f3; }
         .block-container { max-width: 1120px; padding: 2rem 2rem 4rem; }
         header[data-testid="stHeader"] { background: transparent; }
-        [data-testid="stVerticalBlockBorderWrapper"] {
-            background: #f4f8f8; border: 1px solid #d9e5e6; border-radius: 18px;
-        }
-        [data-testid="stVerticalBlockBorderWrapper"] .stMarkdown,
-        [data-testid="stVerticalBlockBorderWrapper"] .stMarkdown p,
-        [data-testid="stVerticalBlockBorderWrapper"] h2,
-        [data-testid="stVerticalBlockBorderWrapper"] label,
-        [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stWidgetLabel"] {
-            color: #1d3337;
-        }
         .hero { padding: 2.1rem 2.2rem; border-radius: 22px; margin-bottom: 1.4rem;
                 background: #1b292d; border: 1px solid #2d4246; border-left: 4px solid #48c4ad; }
         .hero .eyebrow { text-transform: uppercase; letter-spacing: .13em; font-size: .72rem;
@@ -58,9 +48,9 @@ def render_page_header() -> None:
         [data-testid="stFileUploader"] section { border-radius: 14px; background: #eaf2f2; border-color: #b8d3d2; }
         [data-testid="stFileUploader"] section, [data-testid="stFileUploader"] section * { color: #23383c; }
         [data-testid="stChatInput"] textarea { background: #f5f9f9; color: #203438; border-radius: 14px; }
-        .step-label { color: #188a7b; font-size: .74rem; text-transform: uppercase;
+        .step-label { color: #48c4ad; font-size: .74rem; text-transform: uppercase;
                       letter-spacing: .12em; font-weight: 700; margin-bottom: .1rem; }
-        .muted-copy { color: #506a6f; line-height: 1.55; }
+        .muted-copy { color: #a9bec1; line-height: 1.55; }
         .example-card { min-height: 118px; padding: 1.05rem; border-radius: 15px;
                         background: #1b292d; border: 1px solid #304448; border-top: 3px solid #48c4ad; }
         .example-number { color: #65d5bd; font-size: .7rem; font-weight: 700;

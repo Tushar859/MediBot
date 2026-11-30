@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import os
 from typing import Any
 
@@ -32,7 +33,7 @@ st.set_page_config(
 def load_embeddings() -> Any:
     """Load the sentence embedding model once and reuse it in this app process."""
     # This model turns text into vectors that FAISS can search by meaning.
-    from langchain_community.embeddings import HuggingFaceEmbeddings
+    from langchain_huggingface import HuggingFaceEmbeddings
 
     return HuggingFaceEmbeddings(
         model_name="sentence-transformers/all-MiniLM-L6-v2",
@@ -62,6 +63,7 @@ def initialize_session() -> None:
         "vectorstore": None,
         "question_count": 0,
         "pending_question": None,
+        "uploader_version": 0,
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
@@ -69,7 +71,8 @@ def initialize_session() -> None:
 
 def clear_current_document() -> None:
     """Forget the current PDF and chat when the user removes the upload."""
-    st.session_state["pdf_upload"] = None
+    # Uploader values are read-only, so a new widget key is how Streamlit empties it.
+    st.session_state.uploader_version += 1
     st.session_state.active_document_key = None
     st.session_state.active_pdf_name = None
     st.session_state.active_page_range = None
@@ -95,13 +98,16 @@ def render_upload_section() -> tuple[Any, tuple[int, int] | None]:
             unsafe_allow_html=True,
         )
         uploaded = st.file_uploader(
-            "Upload a PDF", type=["pdf"], label_visibility="collapsed", key="pdf_upload"
+            "Upload a PDF",
+            type=["pdf"],
+            label_visibility="collapsed",
+            key=f"pdf_upload_{st.session_state.uploader_version}",
         )
         file_col, action_col = st.columns([3, 1])
         if uploaded:
             size_mb = uploaded.size / (1024 * 1024)
             file_col.markdown(
-                f'<div class="document-meta">📄 <b>{uploaded.name}</b> · {size_mb:.2f} MB</div>',
+                f'<div class="document-meta">📄 <b>{html.escape(uploaded.name)}</b> · {size_mb:.2f} MB</div>',
                 unsafe_allow_html=True,
             )
             action_col.button("Remove PDF", on_click=clear_current_document, use_container_width=True)
@@ -318,10 +324,11 @@ def main() -> None:
     render_page_header()
     uploaded, page_range = render_upload_section()
     render_get_started_section()
-    render_examples()
     render_disclaimer()
 
     if not uploaded:
+        # Preview cards only; once a PDF is ready the same questions become clickable buttons.
+        render_examples()
         st.info("Upload a PDF to prepare the reference and start asking questions.")
         return
 
